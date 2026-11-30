@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bean &amp; Queue — M/M/1 Coffee Shop Simulator</title>
+  <style>
+    :root {
+      --bg-page: #f4f5f7;
+      --bg-card: #ffffff;
+      --text-main: #2f3640;
+      --text-muted: #57606f;
+      --accent: #6f4e37;
+      --border: #dcdde1;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 920px;
+      background: var(--bg-card);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    header {
+      background: var(--accent);
+      color: #fff;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    header span {
+      font-size: 0.85rem;
+      opacity: 0.9;
+    }
+
+    .controls {
+      padding: 18px 24px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      border-bottom: 1px solid var(--border);
+      background: #fafafa;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-group label {
+      font-size: 0.92rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .button-row {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    button {
+      padding: 8px 20px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    #toggleBtn {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    #toggleBtn:hover {
+      background: #5a3e2b;
+    }
+
+    #resetBtn {
+      background: #fff;
+      color: var(--text-main);
+    }
+
+    #resetBtn:hover {
+      background: #f1f2f6;
+    }
+
+    .canvas-wrapper {
+      width: 100%;
+      background: #faf3eb;
+      display: flex;
+      justify-content: center;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 310px;
+    }
+
+    .telemetry {
+      padding: 16px 24px;
+      background: #f5f6fa;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+
+    .stats-sim {
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .stats-theory {
+      font-weight: 500;
+      color: #27ae60;
+    }
+
+    .stats-theory.unstable {
+      color: #c0392b;
+      font-weight: 600;
+    }
+
+    @media (max-width: 640px) {
+      .controls {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <header>
+      <h1>Bean &amp; Queue — M/M/1 Coffee Shop Simulator</h1>
+      <span>10× Real-Time Speed</span>
+    </header>
+
+    <div class="controls">
+      <div class="slider-group">
+        <label for="lambdaSlider">
+          <span>Arrival Rate (λ):</span>
+          <span id="lambdaVal">1.50 customers/min</span>
+        </label>
+        <input type="range" id="lambdaSlider" min="0.5" max="4.5" step="0.1" value="1.5" />
+      </div>
+
+      <div class="slider-group">
+        <label for="muSlider">
+          <span>Barista Service Rate (μ):</span>
+          <span id="muVal">2.00 customers/min</span>
+        </label>
+        <input type="range" id="muSlider" min="0.5" max="5.0" step="0.1" value="2.0" />
+      </div>
+
+      <div class="button-row">
+        <button id="toggleBtn">Start Simulation</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrapper">
+      <canvas id="simCanvas" width="920" height="310"></canvas>
+    </div>
+
+    <div class="telemetry">
+      <div class="stats-sim" id="simStats"></div>
+      <div class="stats-theory" id="theoryStats"></div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const lambdaSlider = document.getElementById("lambdaSlider");
+    const muSlider = document.getElementById("muSlider");
+    const lambdaVal = document.getElementById("lambdaVal");
+    const muVal = document.getElementById("muVal");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const simStatsEl = document.getElementById("simStats");
+    const theoryStatsEl = document.getElementById("theoryStats");
+
+    const palette = [
+      "#3498db", "#e74c3c", "#2ecc71",
+      "#9b59b6", "#f1c40f", "#e67e22"
+    ];
+
+    // Simulation state
+    let arrivalRateLambda = 1.5;
+    let serviceRateMu = 2.0;
+    let queue = [];
+    let currentCustomer = null;
+    let simTime = 0.0;
+    let nextArrivalTime = 0.0;
+    let serviceCompletionTime = Infinity;
+
+    // Metrics
+    let totalServed = 0;
+    let totalWaitTime = 0.0;
+    let areaNumInSystem = 0.0;
+    let serverBusyTime = 0.0;
+    let customerIdCounter = 1;
+
+    // Animation loop state
+    let isRunning = false;
+    let lastTimestamp = null;
+
+    function nextExponentialSeconds(ratePerMinute) {
+      const ratePerSecond = ratePerMinute / 60.0;
+      return -Math.log(1.0 - Math.random()) / ratePerSecond;
+    }
+
+    function createCustomer(id, arrivalTime) {
+      return {
+        id,
+        arrivalTime,
+        color: palette[Math.floor(Math.random() * palette.length)]
+      };
+    }
+
+    function updateTheory() {
+      const rho = arrivalRateLambda / serviceRateMu;
+      if (rho >= 1.0) {
+        theoryStatsEl.textContent =
+          `Theoretical M/M/1 — Traffic Intensity (ρ = ${rho.toFixed(2)}): UNSTABLE (λ ≥ μ, line will grow infinitely!)`;
+        theoryStatsEl.classList.add("unstable");
+      } else {
+        const L = rho / (1.0 - rho);
+        const Wq = rho / (serviceRateMu - arrivalRateLambda);
+        theoryStatsEl.textContent =
+          `Theoretical Steady-State M/M/1 — Traffic Intensity (ρ): ${(rho * 100).toFixed(1)}% | Expected Avg Wait (Wq): ${Wq.toFixed(2)}m | Expected Avg in Shop (L): ${L.toFixed(2)}`;
+        theoryStatsEl.classList.remove("unstable");
+      }
+    }
+
+    function updateSimStats() {
+      const simMinutes = simTime / 60.0;
+      const avgWaitMin = totalServed > 0 ? (totalWaitTime / totalServed) / 60.0 : 0.0;
+      const avgSystemCount = simTime > 0 ? areaNumInSystem / simTime : 0.0;
+      const utilization = simTime > 0 ? (serverBusyTime / simTime) * 100.0 : 0.0;
+
+      simStatsEl.textContent =
+        `Simulated — Time: ${simMinutes.toFixed(1)}m | Served: ${totalServed} | Queue Length: ${queue.length} | Avg Wait (Wq): ${avgWaitMin.toFixed(2)}m | Avg in Shop (L): ${avgSystemCount.toFixed(2)} | Utilization: ${utilization.toFixed(1)}%`;
+    }
+
+    function stepSimulation(deltaSeconds) {
+      simTime += deltaSeconds;
+
+      const numInSystem = queue.length + (currentCustomer ? 1 : 0);
+      areaNumInSystem += numInSystem * deltaSeconds;
+      if (currentCustomer) {
+        serverBusyTime += deltaSeconds;
+      }
+
+      // Handle new arrival
+      if (simTime >= nextArrivalTime) {
+        const incoming = createCustomer(customerIdCounter++, simTime);
+        if (!currentCustomer) {
+          currentCustomer = incoming;
+          serviceCompletionTime = simTime + nextExponentialSeconds(serviceRateMu);
+        } else {
+          queue.push(incoming);
+        }
+        nextArrivalTime = simTime + nextExponentialSeconds(arrivalRateLambda);
+      }
+
+      // Handle service completion
+      if (currentCustomer && simTime >= serviceCompletionTime) {
+        totalServed++;
+        if (queue.length > 0) {
+          currentCustomer = queue.shift();
+          totalWaitTime += (simTime - currentCustomer.arrivalTime);
+          serviceCompletionTime = simTime + nextExponentialSeconds(serviceRateMu);
+        } else {
+          currentCustomer = null;
+          serviceCompletionTime = Infinity;
+        }
+      }
+
+      updateSimStats();
+    }
+
+    function drawRoundRect(x, y, width, height, radius, fill) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, radius);
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+
+    function drawPerson(x, y, customer, label) {
+      // Body circle
+      ctx.beginPath();
+      ctx.arc(x + 20, y + 20, 20, 0, Math.PI * 2);
+      ctx.fillStyle = customer.color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#2f3640";
+      ctx.stroke();
+
+      // ID number
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(customer.id), x + 20, y + 20);
+
+      // Label below
+      ctx.fillStyle = "#2f3640";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(label, x + 20, y + 52);
+    }
+
+    function render() {
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Floor background
+      ctx.fillStyle = "#faf3eb";
+      ctx.fillRect(0, 0, w, h);
+
+      // Counter
+      const counterX = 115;
+      const counterY = h / 2 - 70;
+      drawRoundRect(counterX, counterY, 45, 140, 10, "#6f4e37");
+
+      ctx.fillStyle = "#5a3e2b";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("COUNTER", counterX + 22, counterY - 12);
+
+      // Barista
+      const baristaX = 50;
+      const baristaY = h / 2 - 20;
+      ctx.beginPath();
+      ctx.arc(baristaX + 20, baristaY + 20, 20, 0, Math.PI * 2);
+      ctx.fillStyle = "#2c3e50";
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Barista", baristaX + 20, baristaY + 20);
+
+      // Status text above Barista
+      ctx.textAlign = "left";
+      if (currentCustomer) {
+        ctx.fillStyle = "#d35400";
+        ctx.font = "bold 12px sans-serif";
+        ctx.fillText(`Brewing Order #${currentCustomer.id}...`, 22, baristaY - 18);
+      } else {
+        ctx.fillStyle = "#7f8c8d";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("Idle (Waiting)", 32, baristaY - 18);
+      }
+
+      // Customer at counter
+      if (currentCustomer) {
+        drawPerson(counterX + 65, h / 2 - 20, currentCustomer, "Ordering");
+      }
+
+      // Dashed queue floor guide
+      const queueStartX = counterX + 135;
+      ctx.beginPath();
+      ctx.setLineDash([6, 6]);
+      ctx.moveTo(queueStartX, h / 2 + 28);
+      ctx.lineTo(w - 40, h / 2 + 28);
+      ctx.strokeStyle = "#cbbba8";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Customers waiting in queue
+      const spacing = 52;
+      for (let i = 0; i < queue.length; i++) {
+        const cx = queueStartX + i * spacing;
+        if (cx > w - 65) {
+          ctx.fillStyle = "#c0392b";
+          ctx.font = "bold 13px sans-serif";
+          ctx.textAlign = "right";
+          ctx.fillText(`+${queue.length - i} more outside!`, w - 25, h / 2 - 35);
+          break;
+        }
+        drawPerson(cx, h / 2 - 20, queue[i], `#${queue[i].id}`);
+      }
+    }
+
+    function loop(timestamp) {
+      if (!isRunning) return;
+      if (lastTimestamp !== null) {
+        // Cap delta to avoid huge jumps if user switches browser tabs
+        const realDelta = Math.min((timestamp - lastTimestamp) / 1000.0, 0.1);
+        // Run at 10x speed so queue behavior is engaging to watch
+        stepSimulation(realDelta * 10.0);
+        render();
+      }
+      lastTimestamp = timestamp;
+      requestAnimationFrame(loop);
+    }
+
+    function resetSimulation() {
+      isRunning = false;
+      lastTimestamp = null;
+      toggleBtn.textContent = "Start Simulation";
+
+      queue = [];
+      currentCustomer = null;
+      simTime = 0.0;
+      totalServed = 0;
+      totalWaitTime = 0.0;
+      areaNumInSystem = 0.0;
+      serverBusyTime = 0.0;
+      customerIdCounter = 1;
+
+      nextArrivalTime = nextExponentialSeconds(arrivalRateLambda);
+      serviceCompletionTime = Infinity;
+
+      updateSimStats();
+      updateTheory();
+      render();
+    }
+
+    // Event Listeners
+    lambdaSlider.addEventListener("input", () => {
+      arrivalRateLambda = parseFloat(lambdaSlider.value);
+      lambdaVal.textContent = `${arrivalRateLambda.toFixed(2)} customers/min`;
+      updateTheory();
+    });
+
+    muSlider.addEventListener("input", () => {
+      serviceRateMu = parseFloat(muSlider.value);
+      muVal.textContent = `${serviceRateMu.toFixed(2)} customers/min`;
+      updateTheory();
+    });
+
+    toggleBtn.addEventListener("click", () => {
+      if (isRunning) {
+        isRunning = false;
+        lastTimestamp = null;
+        toggleBtn.textContent = "Resume Simulation";
+      } else {
+        isRunning = true;
+        toggleBtn.textContent = "Pause Simulation";
+        requestAnimationFrame(loop);
+      }
+    });
+
+    resetBtn.addEventListener("click", resetSimulation);
+
+    // Initial render
+    resetSimulation();
+  </script>
+</body>
+</html>
